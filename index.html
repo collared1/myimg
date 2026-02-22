@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>PNG ↔ MYIMG Editor</title>
+<style>
+body {
+  font-family: monospace;
+  background: #111;
+  color: #eee;
+  padding: 20px;
+}
+
+#dropZone {
+  border: 2px dashed #444;
+  padding: 30px;
+  text-align: center;
+  margin-bottom: 15px;
+}
+
+#dropZone.dragover {
+  border-color: #00ff88;
+  background: #1a1a1a;
+}
+
+canvas {
+  border: 1px solid #444;
+  margin-top: 10px;
+}
+
+#zoomCanvas {
+  image-rendering: pixelated;
+  cursor: crosshair;
+}
+
+input {
+  width: 60px;
+}
+
+textarea {
+  width: 100%;
+  height: 200px;
+  background: #000;
+  color: #00ff88;
+  margin-top: 15px;
+}
+</style>
+</head>
+<body>
+
+<h2>PNG ↔ MYIMG Live Editor</h2>
+
+<div id="dropZone">
+Drag & Drop PNG Here
+<br><br>
+<input type="file" id="upload" accept="image/png">
+</div>
+
+<div>
+R: <input type="number" id="r" min="0" max="255" value="255">
+G: <input type="number" id="g" min="0" max="255" value="0">
+B: <input type="number" id="b" min="0" max="255" value="0">
+</div>
+
+<br>
+<button onclick="downloadFile()">Download .myimg</button>
+
+<h3>Live Preview</h3>
+<canvas id="previewCanvas"></canvas>
+
+<h3>Zoom Pixel Editor</h3>
+<canvas id="zoomCanvas"></canvas>
+
+<textarea id="output"></textarea>
+
+<script>
+let pixels = [];
+let width = 0;
+let height = 0;
+let generatedText = "";
+
+const dropZone = document.getElementById("dropZone");
+const fileInput = document.getElementById("upload");
+
+fileInput.addEventListener("change", e => handleFile(e.target.files[0]));
+
+dropZone.addEventListener("dragover", e => {
+  e.preventDefault();
+  dropZone.classList.add("dragover");
+});
+
+dropZone.addEventListener("dragleave", () => {
+  dropZone.classList.remove("dragover");
+});
+
+dropZone.addEventListener("drop", e => {
+  e.preventDefault();
+  dropZone.classList.remove("dragover");
+  handleFile(e.dataTransfer.files[0]);
+});
+
+function handleFile(file) {
+  if (!file || file.type !== "image/png") {
+    alert("Upload PNG only.");
+    return;
+  }
+
+  const img = new Image();
+  img.onload = function() {
+    width = img.width;
+    height = img.height;
+
+    const tempCanvas = document.createElement("canvas");
+    const ctx = tempCanvas.getContext("2d");
+    tempCanvas.width = width;
+    tempCanvas.height = height;
+    ctx.drawImage(img, 0, 0);
+
+    const data = ctx.getImageData(0, 0, width, height).data;
+
+    pixels = [];
+    for (let i = 0; i < data.length; i += 4) {
+      pixels.push([data[i], data[i+1], data[i+2]]);
+    }
+
+    drawPreview();
+    drawZoom();
+    updateText();
+  };
+
+  img.src = URL.createObjectURL(file);
+}
+
+function drawPreview() {
+  const canvas = document.getElementById("previewCanvas");
+  const ctx = canvas.getContext("2d");
+  canvas.width = width;
+  canvas.height = height;
+
+  const imageData = ctx.createImageData(width, height);
+
+  for (let i = 0; i < pixels.length; i++) {
+    imageData.data[i*4] = pixels[i][0];
+    imageData.data[i*4+1] = pixels[i][1];
+    imageData.data[i*4+2] = pixels[i][2];
+    imageData.data[i*4+3] = 255;
+  }
+
+  ctx.putImageData(imageData, 0, 0);
+}
+
+function drawZoom() {
+  const zoom = 20;
+  const canvas = document.getElementById("zoomCanvas");
+  const ctx = canvas.getContext("2d");
+
+  canvas.width = width * zoom;
+  canvas.height = height * zoom;
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const index = y * width + x;
+      const [r,g,b] = pixels[index];
+
+      ctx.fillStyle = `rgb(${r},${g},${b})`;
+      ctx.fillRect(x*zoom, y*zoom, zoom, zoom);
+
+      ctx.strokeStyle = "#222";
+      ctx.strokeRect(x*zoom, y*zoom, zoom, zoom);
+    }
+  }
+
+  canvas.onclick = function(e) {
+    const rect = canvas.getBoundingClientRect();
+    const x = Math.floor((e.clientX - rect.left) / zoom);
+    const y = Math.floor((e.clientY - rect.top) / zoom);
+
+    const index = y * width + x;
+
+    const r = parseInt(document.getElementById("r").value);
+    const g = parseInt(document.getElementById("g").value);
+    const b = parseInt(document.getElementById("b").value);
+
+    pixels[index] = [r,g,b];
+
+    drawPreview();
+    drawZoom();
+    updateText();
+  };
+}
+
+function updateText() {
+  let text = `MYIMG ${width} ${height}\n{\n`;
+
+  for (let p of pixels) {
+    text += `pixel:${p[0]} ${p[1]} ${p[2]}\n`;
+  }
+
+  text += "}";
+
+  generatedText = text;
+  document.getElementById("output").value = text;
+}
+
+function downloadFile() {
+  if (!generatedText) return;
+
+  const blob = new Blob([generatedText], { type: "text/plain" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = "edited.myimg";
+  link.click();
+}
+</script>
+
+</body>
+</html>
